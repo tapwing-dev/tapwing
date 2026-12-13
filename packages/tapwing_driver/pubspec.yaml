@@ -1,6 +1,6 @@
 name: tapwing_driver
 description: "In-app driver for Tapwing, a Flutter-first runner for Maestro YAML flows."
-version: 0.1.1
+version: 0.2.0
 publish_to: none
 
 environment:
