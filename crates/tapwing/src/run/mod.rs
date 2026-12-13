@@ -484,7 +484,11 @@ impl FlowDriver for DeviceFlutterBackend<'_> {
                         };
                         return self.launch_without_handshake(&launch, probe.as_ref(), reason);
                     }
-                    Err(e) if can_fall_back && !crate::interrupt::is_interrupted_error(&e) => {
+                    Err(e)
+                        if can_fall_back
+                            && !crate::interrupt::is_interrupted_error(&e)
+                            && !crate::driver::is_protocol_mismatch(&e) =>
+                    {
                         // A build the probe proved to dial is never driven black-box: it gets
                         // a longer, bounded wait, and then the step fails and says why.
                         let proven = self.wait_for_proven_driver(

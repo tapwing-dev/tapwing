@@ -8,6 +8,10 @@ import '../platform.dart';
 /// Wire protocol version advertised in the initial `hello` event.
 const int protocolVersion = 1;
 
+/// Package version of `tapwing_driver`, kept in lockstep with `pubspec.yaml`
+/// and `crates/tapwing/Cargo.toml` by `scripts/release.sh`.
+const String driverVersion = '0.1.1';
+
 /// Literal that identifies this driver in the `hello` event, and that
 /// `tapwing test` looks for inside the installed app to learn, before it waits
 /// for a handshake, whether the build can ever send one.
@@ -220,6 +224,7 @@ class RpcHelloEvent {
   /// Creates a `hello` handshake event.
   const RpcHelloEvent({
     required this.protocol,
+    this.version = driverVersion,
     required this.mode,
     required this.pid,
     required this.dartVersion,
@@ -233,6 +238,7 @@ class RpcHelloEvent {
     final ui.FlutterView? view = ui.PlatformDispatcher.instance.implicitView;
     return RpcHelloEvent(
       protocol: protocolVersion,
+      version: driverVersion,
       mode: kReleaseMode ? 'release' : (kProfileMode ? 'profile' : 'debug'),
       pid: io.pid,
       dartVersion: io.Platform.version,
@@ -244,6 +250,9 @@ class RpcHelloEvent {
 
   /// Protocol version number.
   final int protocol;
+
+  /// `tapwing_driver` package version string (semver).
+  final String version;
 
   /// Flutter build mode: `'debug'`, `'profile'`, or `'release'`.
   final String mode;
@@ -268,6 +277,7 @@ class RpcHelloEvent {
     'event': 'hello',
     'params': <String, Object?>{
       'protocol': protocol,
+      'version': version,
       'mode': mode,
       'pid': pid,
       'dart': dartVersion,

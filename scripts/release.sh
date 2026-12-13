@@ -12,6 +12,8 @@
 # prepare  creates the branch release/v<VERSION> and bumps, in lockstep:
 #            crates/tapwing/Cargo.toml             version = "<VERSION>"
 #            packages/tapwing_driver/pubspec.yaml  version: <VERSION>
+#            packages/tapwing_driver/lib/src/protocol/rpc_envelope.dart
+#                                                  const String driverVersion = '<VERSION>';
 #            crates/tapwing/Cargo.lock             the tapwing entry only (cargo update -p tapwing --offline)
 #            bench/parse/Cargo.lock                the same entry: CI checks that crate with --locked
 #            CHANGELOG.md                          "## Unreleased" becomes "## <VERSION>"
@@ -41,12 +43,13 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CARGO_TOML=crates/tapwing/Cargo.toml
 CARGO_LOCK=crates/tapwing/Cargo.lock
 PUBSPEC=packages/tapwing_driver/pubspec.yaml
+RPC_ENVELOPE=packages/tapwing_driver/lib/src/protocol/rpc_envelope.dart
 ROOT_CHANGELOG=CHANGELOG.md
 CHANGELOG=packages/tapwing_driver/CHANGELOG.md
 DRIVER_README=packages/tapwing_driver/README.md
 BENCH_TOML=bench/parse/Cargo.toml
 BENCH_LOCK=bench/parse/Cargo.lock
-FILES=("$CARGO_TOML" "$CARGO_LOCK" "$BENCH_LOCK" "$PUBSPEC" "$ROOT_CHANGELOG" "$CHANGELOG" "$DRIVER_README")
+FILES=("$CARGO_TOML" "$CARGO_LOCK" "$BENCH_LOCK" "$PUBSPEC" "$RPC_ENVELOPE" "$ROOT_CHANGELOG" "$CHANGELOG" "$DRIVER_README")
 CI_CHECK="CI Gate"
 USAGE="usage: scripts/release.sh prepare|tag <VERSION> [--dry-run] [--no-push]"
 
@@ -122,6 +125,10 @@ bump_toml() {
 bump_pubspec() {
   awk -v v="$2" '!done && /^version:/ { print "version: " v; done = 1; next } { print }' "$1"
 }
+# bump_dart_version <file> <version>: `const String driverVersion = '...';`.
+bump_dart_version() {
+  awk -v v="$2" '!done && /^const String driverVersion = / { print "const String driverVersion = \x27" v "\x27;"; done = 1; next } { print }' "$1"
+}
 # bump_lock <file> <version>: the version line of the tapwing package (preview only).
 bump_lock() {
   awk -v v="$2" '
@@ -165,6 +172,7 @@ trap cleanup EXIT
 
 bump_toml "$CARGO_TOML" "$version" >"$WORK/Cargo.toml"
 bump_pubspec "$PUBSPEC" "$version" >"$WORK/pubspec.yaml"
+bump_dart_version "$RPC_ENVELOPE" "$version" >"$WORK/rpc_envelope.dart"
 bump_lock "$CARGO_LOCK" "$version" >"$WORK/Cargo.lock"
 bump_lock "$BENCH_LOCK" "$version" >"$WORK/bench-Cargo.lock"
 bump_changelog "$ROOT_CHANGELOG" "$version" >"$WORK/ROOT_CHANGELOG.md"
@@ -172,9 +180,11 @@ bump_changelog "$CHANGELOG" "$version" >"$WORK/CHANGELOG.md"
 bump_readme_ref "$DRIVER_README" "$version" >"$WORK/README.md"
 grep -qx "version = \"$version\"" "$WORK/Cargo.toml" || die "could not set the version in $CARGO_TOML"
 grep -qx "version: $version" "$WORK/pubspec.yaml" || die "could not set the version in $PUBSPEC"
+grep -qx "const String driverVersion = '$version';" "$WORK/rpc_envelope.dart" || die "could not set driverVersion in $RPC_ENVELOPE"
 
 needs_bump=false
 if [[ "$current" != "$version" || "$current_driver" != "$version" ]] \
+  || ! cmp -s "$WORK/rpc_envelope.dart" "$RPC_ENVELOPE" \
   || ! cmp -s "$WORK/Cargo.lock" "$CARGO_LOCK" \
   || ! cmp -s "$WORK/bench-Cargo.lock" "$BENCH_LOCK" \
   || ! cmp -s "$WORK/ROOT_CHANGELOG.md" "$ROOT_CHANGELOG" \
@@ -251,6 +261,7 @@ note "preparing $tag (CLI $current, driver $current_driver)"
 note "planned changes:"
 diff -u --label "a/$CARGO_TOML" --label "b/$CARGO_TOML" "$CARGO_TOML" "$WORK/Cargo.toml" || true
 diff -u --label "a/$PUBSPEC" --label "b/$PUBSPEC" "$PUBSPEC" "$WORK/pubspec.yaml" || true
+diff -u --label "a/$RPC_ENVELOPE" --label "b/$RPC_ENVELOPE" "$RPC_ENVELOPE" "$WORK/rpc_envelope.dart" || true
 diff -u --label "a/$CARGO_LOCK" --label "b/$CARGO_LOCK" "$CARGO_LOCK" "$WORK/Cargo.lock" || true
 diff -u --label "a/$BENCH_LOCK" --label "b/$BENCH_LOCK" "$BENCH_LOCK" "$WORK/bench-Cargo.lock" || true
 diff -u --label "a/$ROOT_CHANGELOG" --label "b/$ROOT_CHANGELOG" "$ROOT_CHANGELOG" "$WORK/ROOT_CHANGELOG.md" || true
@@ -288,6 +299,7 @@ git switch --quiet -c "$release_branch"
 on_release_branch=true
 cp "$WORK/Cargo.toml" "$CARGO_TOML"
 cp "$WORK/pubspec.yaml" "$PUBSPEC"
+cp "$WORK/rpc_envelope.dart" "$RPC_ENVELOPE"
 cp "$WORK/ROOT_CHANGELOG.md" "$ROOT_CHANGELOG"
 cp "$WORK/CHANGELOG.md" "$CHANGELOG"
 cp "$WORK/README.md" "$DRIVER_README"
@@ -303,7 +315,7 @@ scripts/test-dist.sh
 
 # Only the version files may have changed.
 unexpected=$(git status --porcelain --untracked-files=all | awk '{ print $NF }' \
-  | grep -vxF -e "$CARGO_TOML" -e "$CARGO_LOCK" -e "$BENCH_LOCK" -e "$PUBSPEC" -e "$ROOT_CHANGELOG" -e "$CHANGELOG" -e "$DRIVER_README" || true)
+  | grep -vxF -e "$CARGO_TOML" -e "$CARGO_LOCK" -e "$BENCH_LOCK" -e "$PUBSPEC" -e "$RPC_ENVELOPE" -e "$ROOT_CHANGELOG" -e "$CHANGELOG" -e "$DRIVER_README" || true)
 [[ -z "$unexpected" ]] || die "verification left unexpected changes: $unexpected"
 
 git add -- "${FILES[@]}"

@@ -45,6 +45,17 @@ fn cli_and_driver_versions_stay_in_sync() {
          packages/tapwing_driver/pubspec.yaml version ({driver_version}) so release tags `v{cargo_version}` stay in sync"
     );
     assert_eq!(publish_to, "none", "tapwing_driver must keep publish_to: none");
+
+    let rpc_envelope =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/tapwing_driver/lib/src/protocol/rpc_envelope.dart");
+    let envelope_text = std::fs::read_to_string(&rpc_envelope)
+        .expect("read packages/tapwing_driver/lib/src/protocol/rpc_envelope.dart");
+    let expected_const = format!("const String driverVersion = '{cargo_version}';");
+    assert!(
+        envelope_text.lines().any(|line| line.trim() == expected_const),
+        "packages/tapwing_driver/lib/src/protocol/rpc_envelope.dart must contain `{expected_const}` \
+         so hello handshakes advertise the same version as Cargo.toml ({cargo_version})"
+    );
 }
 
 #[test]

@@ -9,6 +9,9 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
+/// Wire protocol version required by this CLI in the driver's `hello` event.
+pub const PROTOCOL_VERSION: u64 = 1;
+
 /// Upper bound on a single JSON-RPC line from the in-app driver (prevents OOM
 /// abort on a corrupted or runaway peer stream).
 const MAX_RPC_LINE: usize = 64 * 1024 * 1024;
@@ -80,6 +83,9 @@ pub struct Driver {
     /// Apps whose launch already waited the long slow-start wait for a hello and got
     /// none (see [`Driver::spend_slow_start`]).
     slow_start_spent: HashSet<String>,
+    /// Whether a driver/CLI version-mismatch warning has already been emitted on
+    /// this listener.
+    version_warned: bool,
     /// Test seam: runs the instant `disconnect()` has closed the old connection, standing in
     /// for a peer that redials the moment it sees EOF.
     #[cfg(test)]
@@ -157,6 +163,79 @@ pub fn is_rpc_silence(e: &anyhow::Error) -> bool {
     e.is::<RpcSilenceError>()
 }
 
+/// The connected `tapwing_driver` speaks an incompatible wire protocol version.
+#[derive(Debug)]
+pub struct ProtocolMismatchError {
+    pub driver_protocol: Option<u64>,
+    pub expected_protocol: u64,
+    pub cli_version: String,
+}
+
+impl std::fmt::Display for ProtocolMismatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.driver_protocol {
+            Some(found) => write!(
+                f,
+                "incompatible tapwing_driver protocol: driver speaks protocol {found}, \
+                 but tapwing CLI {} requires protocol {}. Update tapwing_driver in pubspec.yaml \
+                 (tapwing init --force --pub-get) and rebuild the app, or use a matching tapwing CLI version.",
+                self.cli_version, self.expected_protocol
+            ),
+            None => write!(
+                f,
+                "incompatible tapwing_driver hello: missing protocol version \
+                 (tapwing CLI {} requires protocol {}). Update tapwing_driver in pubspec.yaml \
+                 (tapwing init --force --pub-get) and rebuild the app.",
+                self.cli_version, self.expected_protocol
+            ),
+        }
+    }
+}
+impl std::error::Error for ProtocolMismatchError {}
+
+/// Whether `e` is a wire-protocol mismatch from [`Driver::accept_with_pid_or_abort`].
+pub fn is_protocol_mismatch(e: &anyhow::Error) -> bool {
+    e.is::<ProtocolMismatchError>()
+}
+
+/// Validates that a `hello` event's `params.protocol` matches [`PROTOCOL_VERSION`].
+pub fn check_hello_protocol(params: &Value) -> Result<()> {
+    let found = params["protocol"].as_u64();
+    if found == Some(PROTOCOL_VERSION) {
+        return Ok(());
+    }
+    Err(anyhow::Error::new(ProtocolMismatchError {
+        driver_protocol: found,
+        expected_protocol: PROTOCOL_VERSION,
+        cli_version: env!("CARGO_PKG_VERSION").to_string(),
+    }))
+}
+
+/// Returns a human-readable warning when the driver's reported package version
+/// differs from `cli_version` (or when a real pre-0.2.0 driver omits `version`).
+pub fn driver_version_warning(params: &Value, cli_version: &str) -> Option<String> {
+    if let Some(driver_version) = params["version"].as_str() {
+        if driver_version == cli_version {
+            return None;
+        }
+        return Some(format!(
+            "tapwing_driver {driver_version} does not match tapwing CLI {cli_version}. \
+             Update tapwing_driver in pubspec.yaml (tapwing init --force --pub-get) and rebuild the app."
+        ));
+    }
+    // Pre-0.2.0 drivers did not send `version` in `hello`, but always sent `mode`/`dart`/`driver`.
+    // Minimal synthetic hellos in unit tests omit those fields and stay quiet.
+    let looks_like_real_driver =
+        params["driver"].is_string() || params["dart"].is_string() || params["mode"].is_string();
+    if looks_like_real_driver {
+        return Some(format!(
+            "tapwing_driver did not report a version (pre-0.2.0 driver), while tapwing CLI is {cli_version}. \
+             Update tapwing_driver to v{cli_version} (tapwing init --force --pub-get) and rebuild the app."
+        ));
+    }
+    None
+}
+
 /// `10 s` for whole seconds (the production message), `300 ms` otherwise.
 pub(crate) fn human_duration(d: Duration) -> String {
     if d.subsec_millis() == 0 && d.as_secs() > 0 {
@@ -198,6 +277,7 @@ impl Driver {
             silence_timeout: RPC_READ_TIMEOUT,
             keep_watermarks: false,
             slow_start_spent: HashSet::new(),
+            version_warned: false,
             #[cfg(test)]
             on_conn_closed: None,
         })
@@ -391,13 +471,21 @@ impl Driver {
                                 let platform_ok =
                                     self.expected_platform.is_none_or(|p| hello_platform.is_none_or(|h| h == p));
                                 if pid_ok && platform_ok {
+                                    let params = msg["params"].clone();
+                                    check_hello_protocol(&params)?;
+                                    if !self.version_warned
+                                        && let Some(warning) =
+                                            driver_version_warning(&params, env!("CARGO_PKG_VERSION"))
+                                    {
+                                        self.version_warned = true;
+                                        eprintln!("warning: {warning}");
+                                    }
                                     // The driver sends nothing after hello until it gets a
                                     // request, so no bytes past the newline are lost here.
                                     let stream = pending.swap_remove(idx).stream;
                                     stream.set_nonblocking(false)?;
                                     stream.set_write_timeout(Some(RPC_READ_TIMEOUT))?;
                                     let reader = BufReader::new(stream.try_clone()?);
-                                    let params = msg["params"].clone();
                                     self.last_pid = hello_pid;
                                     self.conn = Some(Conn { reader, writer: stream, next_id: 1 });
                                     self.epoch += 1;
@@ -1357,5 +1445,46 @@ mod tests {
         assert!(drv.slow_start_spent("a") && !drv.slow_start_spent("b"));
         drv.restore_slow_start("a");
         assert!(!drv.slow_start_spent("a"));
+    }
+
+    #[test]
+    fn accept_fails_immediately_on_protocol_mismatch() {
+        for (payload, expected_substr) in [
+            (r#"{"event":"hello","params":{"protocol":2,"pid":10,"version":"0.9.0"}}"#, "protocol 2"),
+            (r#"{"event":"hello","params":{"pid":10,"mode":"profile"}}"#, "missing protocol version"),
+        ] {
+            let mut drv = Driver::listen(0).unwrap();
+            let port = drv.port().unwrap();
+            let line = payload.to_string();
+            let app = std::thread::spawn(move || {
+                let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                writeln!(s, "{line}").unwrap();
+            });
+            let t0 = Instant::now();
+            let err = drv.accept_with_pid(Duration::from_secs(5), Some(10), &[]).unwrap_err();
+            assert!(is_protocol_mismatch(&err), "expected ProtocolMismatchError, got: {err:#}");
+            assert!(err.to_string().contains(expected_substr), "{err}");
+            assert!(err.to_string().contains("tapwing init --force --pub-get"), "{err}");
+            assert!(t0.elapsed() < Duration::from_secs(2), "should fail fast, took {:?}", t0.elapsed());
+            assert!(!drv.is_connected());
+            app.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn driver_version_warning_handles_matching_mismatch_and_pre_0_2_0() {
+        assert_eq!(driver_version_warning(&json!({"protocol": 1, "version": "0.2.0"}), "0.2.0"), None);
+
+        let mismatch = driver_version_warning(&json!({"protocol": 1, "version": "0.1.1"}), "0.2.0").unwrap();
+        assert!(mismatch.contains("0.1.1") && mismatch.contains("0.2.0"), "{mismatch}");
+        assert!(mismatch.contains("tapwing init --force --pub-get"), "{mismatch}");
+
+        let legacy =
+            driver_version_warning(&json!({"protocol": 1, "mode": "profile", "dart": "3.11.0"}), "0.2.0").unwrap();
+        assert!(legacy.contains("pre-0.2.0") && legacy.contains("0.2.0"), "{legacy}");
+        assert!(legacy.contains("tapwing init --force --pub-get"), "{legacy}");
+
+        // Minimal synthetic test hello without version/mode/dart/driver stays quiet.
+        assert_eq!(driver_version_warning(&json!({"protocol": 1, "pid": 42}), "0.2.0"), None);
     }
 }

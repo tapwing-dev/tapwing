@@ -110,6 +110,7 @@ void main() {
           final Map<String, Object?> helloParams =
               transport.sent.first['params']! as Map<String, Object?>;
           expect(helloParams['protocol'], protocolVersion);
+          expect(helloParams['version'], driverVersion);
 
           Future<Map<String, Object?>> pumpUntilResponse(
             int previousCount,

@@ -161,6 +161,7 @@ void main() {
         final Map<String, Object?> helloParams =
             hello['params']! as Map<String, Object?>;
         expect(helloParams['protocol'], 1);
+        expect(helloParams['version'], driverVersion);
         expect(helloParams['screen'], <double>[1080, 2400]);
         expect(helloParams['dpr'], 2.625);
         // The host reads this literal from the installed build, see
