@@ -84,6 +84,13 @@ A few places where Tapwing goes slightly beyond Maestro by default:
 - **AI commands.** `assertWithAI`, `assertNoDefectsWithAI`, and `extractTextWithAI` parse cleanly but fail at runtime with a clear message, since they rely on Maestro Cloud.
 - **Workspace `tapwing:` config.** `config.yaml` supports an optional `tapwing:` block for defaults like `appErrors`. Maestro warns about the unknown key and ignores it.
 
+## CLI and `tapwing_driver` version compatibility
+
+The `tapwing` CLI and the in-app `tapwing_driver` package are versioned in lockstep (`vX.Y.Z` release tags). On every connection, the driver sends a `hello` event containing its wire `protocol` number and package `version`:
+
+- **Protocol mismatch (hard failure):** if `protocol` is missing or does not match what the CLI requires, `tapwing` rejects the connection immediately without falling back to black-box native driving and tells you to update `tapwing_driver` (`tapwing init --force --pub-get` and rebuild the app) or match the CLI version.
+- **Version mismatch on the same protocol (warning):** if `protocol` matches but `version` differs from the CLI (or is omitted by a pre-0.2.0 driver), `tapwing` prints a one-time warning on `stderr` with the update command and continues running. Newer optional features (such as `callHook` or settle load timeouts) require a matching driver version.
+
 ## How compatibility is verified
 
 - **Parser:** checked against **463/463** fixtures from Maestro's repository plus **81/81** custom edge-case probes ([compat/README.md](../compat/README.md)).

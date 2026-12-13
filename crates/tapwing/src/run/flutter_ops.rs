@@ -602,7 +602,8 @@ impl DeviceFlutterBackend<'_> {
             Err(e)
                 if can_fall_back
                     && !probe.as_ref().is_some_and(|p| p.knowledge() == super::launch::DriverKnowledge::Proven)
-                    && !crate::interrupt::is_interrupted_error(&e) =>
+                    && !crate::interrupt::is_interrupted_error(&e)
+                    && !crate::driver::is_protocol_mismatch(&e) =>
             {
                 self.drv.disconnect();
                 self.mark_flow_blackbox(app_id);

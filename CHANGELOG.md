@@ -4,6 +4,8 @@ All notable changes to Tapwing (`tapwing` CLI, native drivers, and `tapwing_driv
 
 ## Unreleased
 
+* Fast inner-loop gray-box extensions: added `callHook` YAML command and `TapwingBinding.registerHook` (opt-in via `--allow-hooks` or `config.yaml` `tapwing.allowHooks`, with live active-route `BuildContext` passed into handlers), daemon-free warm app attach (`--attach`), and partial reruns from a 1-based step index or top-level label (`--start-from <STEP_OR_LABEL>`). All gray-box runs are announced on `stderr` and flagged in JSON, HTML, JUnit, and `--trace` reports.
+* The `hello` handshake now verifies `protocol` and `version`: an incompatible wire protocol fails immediately (without falling back to black-box native driving), and a CLI/`tapwing_driver` version mismatch (including pre-0.2.0 drivers) emits a one-time warning with the `tapwing init --force --pub-get` update command.
 * Driver probe (`tapwing_driver_hello_v1` + `~/.tapwing/driver-probe.json` cache) skips the 15 s handshake wait for installed builds that do not include `tapwing_driver`.
 * `--input auto` no longer drives a build that provably contains `tapwing_driver` black-box or demotes it after missed handshakes: a slow start gets up to 60 s while the app process is alive, then `launchApp` fails with the probe evidence (once per run and app, later launches wait 15 s).
 * `scrollUntilVisible` starts the next swipe once scrolling coasts below 300 logical px/s instead of waiting out the full coast settle on `BouncingScrollPhysics`.
