@@ -2,7 +2,7 @@
 
 All notable changes to Tapwing (`tapwing` CLI, native drivers, and `tapwing_driver`) are documented in this file. Driver-specific notes are also tracked in [packages/tapwing_driver/CHANGELOG.md](packages/tapwing_driver/CHANGELOG.md).
 
-## Unreleased
+## 0.2.0
 
 * Fast inner-loop gray-box extensions: added `callHook` YAML command and `TapwingBinding.registerHook` (opt-in via `--allow-hooks` or `config.yaml` `tapwing.allowHooks`, with live active-route `BuildContext` passed into handlers), daemon-free warm app attach (`--attach`), and partial reruns from a 1-based step index or top-level label (`--start-from <STEP_OR_LABEL>`). All gray-box runs are announced on `stderr` and flagged in JSON, HTML, JUnit, and `--trace` reports.
 * The `hello` handshake now verifies `protocol` and `version`: an incompatible wire protocol fails immediately (without falling back to black-box native driving), and a CLI/`tapwing_driver` version mismatch (including pre-0.2.0 drivers) emits a one-time warning with the `tapwing init --force --pub-get` update command.

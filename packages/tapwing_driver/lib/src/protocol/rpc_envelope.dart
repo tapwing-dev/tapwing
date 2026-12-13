@@ -10,7 +10,7 @@ const int protocolVersion = 1;
 
 /// Package version of `tapwing_driver`, kept in lockstep with `pubspec.yaml`
 /// and `crates/tapwing/Cargo.toml` by `scripts/release.sh`.
-const String driverVersion = '0.1.1';
+const String driverVersion = '0.2.0';
 
 /// Literal that identifies this driver in the `hello` event, and that
 /// `tapwing test` looks for inside the installed app to learn, before it waits

@@ -28,7 +28,7 @@ dev_dependencies:
     git:
       url: https://github.com/tapwing-dev/tapwing.git
       path: packages/tapwing_driver
-      ref: v0.1.1
+      ref: v0.2.0
 ```
 
 - **Self-contained git dependency:** `tapwing_driver` keeps `publish_to: none` and depends exclusively on the Flutter SDK (`flutter: sdk: flutter`), with no local path dependencies, repo-only assets, or generated files required.

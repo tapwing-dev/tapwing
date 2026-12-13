@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.0
 
 * Added `callHook` RPC handler and `TapwingBinding.registerHook` / `unregisterHook` / `clearHooks` with live active-route `BuildContext` lookup for opt-in gray-box inner-loop hooks.
 * The `hello` event now carries `version` (`driverVersion`, kept in lockstep with `pubspec.yaml` and the CLI) alongside `protocol`, so the host CLI can warn on CLI/driver version skew and fail fast on an incompatible wire protocol.
